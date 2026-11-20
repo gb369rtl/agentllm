@@ -9,12 +9,14 @@ from __future__ import annotations
 
 import itertools
 import json
+import re
+import time
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from .base import LLM, elapsed_ms
+from .base import LLM, cancelled_response, elapsed_ms
 from .datatypes import AssistantMessage, Message, Response, StopReason, ToolCall, ToolSpec, Usage
 
 PROVIDER = "scripted"
@@ -50,8 +52,12 @@ class ScriptExhausted(AssertionError):
 class ScriptedLLM(LLM):
     provider = PROVIDER
 
-    def __init__(self, script: Script, model: str = "scripted-1", *, price_table: str | None = None) -> None:
+    def __init__(self, script: Script, model: str = "scripted-1", *, price_table: str | None = None,
+                 first_text_delay: float = 0.0, piece_delay: float = 0.0) -> None:
+        """first_text_delay and piece_delay (seconds) make stream() behave like a model with that
+        time to first text and that gap between pieces; complete() ignores them."""
         super().__init__(model, price_table=price_table)
+        self.first_text_delay, self.piece_delay = first_text_delay, piece_delay
         self._fn = script if callable(script) else None
         self._turns = None if callable(script) else iter(script)
         self._ids = itertools.count(1)
@@ -67,16 +73,39 @@ class ScriptedLLM(LLM):
         ]
         return cls(script, model=Path(path).name, **kwargs)
 
-    def _complete(self, *, system, messages, tools, max_tokens, json_schema, effort, started) -> Response:
-        request = Request(system, tuple(messages), tuple(tools), json_schema, effort)
+    def _next(self, request: Request) -> Turn:
         self.requests.append(request)
         if self._fn is not None:
-            turn = self._fn(request)
-        else:
-            try:
-                turn = next(self._turns)  # type: ignore[arg-type]
-            except StopIteration:
-                raise ScriptExhausted(f"script ran out after {len(self.requests) - 1} turns") from None
+            return self._fn(request)
+        try:
+            return next(self._turns)  # type: ignore[arg-type]
+        except StopIteration:
+            raise ScriptExhausted(f"script ran out after {len(self.requests) - 1} turns") from None
+
+    def _stream(self, *, system, messages, tools, max_tokens, effort, on_text, cancelled, started) -> Response:
+        turn = self._next(Request(system, tuple(messages), tuple(tools), None, effort))
+        first = None
+        sent: list[str] = []
+        if self.first_text_delay:
+            time.sleep(self.first_text_delay)
+        for i, piece in enumerate(re.findall(r"\S+\s*", turn.text)):
+            if cancelled():
+                return cancelled_response(PROVIDER, self.model, "".join(sent), started, first)
+            if i and self.piece_delay:
+                time.sleep(self.piece_delay)
+            if first is None:
+                first = elapsed_ms(started)
+            sent.append(piece)
+            on_text(piece)
+        response = self._respond(turn, system, messages, started)
+        return Response(response.message, response.stop, response.usage, response.provider, response.model,
+                        response.latency_ms, response.request_id, {"first_text_ms": first})
+
+    def _complete(self, *, system, messages, tools, max_tokens, json_schema, effort, started) -> Response:
+        turn = self._next(Request(system, tuple(messages), tuple(tools), json_schema, effort))
+        return self._respond(turn, system, messages, started)
+
+    def _respond(self, turn: Turn, system: str, messages: Sequence[Message], started: float) -> Response:
 
         calls = tuple(
             ToolCall(id=f"call_{next(self._ids)}", name=name, arguments=dict(args)) for name, args in turn.tool_calls

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .base import LLM, elapsed_ms
+from .base import LLM, cancelled_response, elapsed_ms
 from .datatypes import (
     AssistantMessage,
     Message,
@@ -178,3 +178,24 @@ class AnthropicLLM(LLM):
         else:
             raw = self._client.messages.create(**request)
         return parse_response(raw, self.model, started)
+
+    def _stream(self, *, system, messages, tools, max_tokens, effort, on_text, cancelled, started) -> Response:
+        request = build_request(model=self.model, system=system, messages=messages, tools=tools, max_tokens=max_tokens,
+                                json_schema=None, effort=effort)
+        if self._fallback:
+            manager = self._client.beta.messages.stream(betas=[FALLBACK_BETA], fallbacks="default", **request)
+        else:
+            manager = self._client.messages.stream(**request)
+        text, first = [], None
+        with manager as stream:
+            for piece in stream.text_stream:
+                if cancelled():
+                    return cancelled_response(PROVIDER, self.model, "".join(text), started, first)
+                if first is None:
+                    first = elapsed_ms(started)
+                text.append(piece)
+                on_text(piece)
+            final = stream.get_final_message()
+        response = parse_response(final, self.model, started)
+        return Response(response.message, response.stop, response.usage, response.provider, response.model,
+                        response.latency_ms, response.request_id, {**response.extra, "first_text_ms": first})

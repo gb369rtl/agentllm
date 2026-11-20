@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-from .base import LLM, elapsed_ms
+from .base import LLM, cancelled_response, elapsed_ms
 from .datatypes import (
     AssistantMessage,
     Message,
@@ -185,3 +185,34 @@ class GeminiLLM(LLM):
             model=self.model, contents=to_contents(messages, self._types), config=config
         )
         return parse_response(raw, self.model, started)
+
+    def _stream(self, *, system, messages, tools, max_tokens, effort, on_text, cancelled, started) -> Response:
+        types = self._types
+        config = build_config(system=system, tools=tools, max_tokens=max_tokens, json_schema=None, effort=effort, types=types)
+        parts: list[Any] = []
+        text: list[str] = []
+        first = None
+        last = None
+        finish = None
+        for chunk in self._client.models.generate_content_stream(model=self.model, contents=to_contents(messages, types), config=config):
+            if cancelled():
+                return cancelled_response(PROVIDER, self.model, "".join(text), started, first)
+            last = chunk
+            for cand in (chunk.candidates or [])[:1]:
+                finish = getattr(cand, "finish_reason", None) or finish
+                for part in (cand.content.parts if cand.content is not None and cand.content.parts else []):
+                    parts.append(part)  # kept whole, so thought signatures survive the replay
+                    if getattr(part, "text", None) and not getattr(part, "thought", False):
+                        if first is None:
+                            first = elapsed_ms(started)
+                        text.append(part.text)
+                        on_text(part.text)
+        merged = types.GenerateContentResponse(
+            candidates=[types.Candidate(content=types.Content(role="model", parts=parts), finish_reason=finish)] if parts or finish else [],
+            usage_metadata=getattr(last, "usage_metadata", None),
+            model_version=getattr(last, "model_version", None),
+            response_id=getattr(last, "response_id", None),
+        )
+        response = parse_response(merged, self.model, started)
+        return Response(response.message, response.stop, response.usage, response.provider, response.model,
+                        response.latency_ms, response.request_id, {**response.extra, "first_text_ms": first})
