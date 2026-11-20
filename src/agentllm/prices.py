@@ -1,0 +1,73 @@
+"""Cost from a versioned price table.
+
+Cost is worked out from token counts and the table in prices.json. When a
+provider reports the exact cost of a call itself (OpenRouter does), that figure
+wins. When any needed price is missing, the cost is None, never an estimate.
+"""
+
+from __future__ import annotations
+
+import json
+from functools import lru_cache
+from importlib import resources
+from pathlib import Path
+from typing import Any
+
+from .datatypes import Usage
+
+PER_MILLION = 1_000_000
+
+
+@lru_cache(maxsize=None)
+def _load(path: str | None) -> dict[str, dict[str, Any]]:
+    if path:
+        text = Path(path).read_text(encoding="utf-8")
+    else:
+        text = resources.files("agentllm").joinpath("prices.json").read_text(encoding="utf-8")
+    return json.loads(text)["models"]
+
+
+def price_for(provider: str, model: str, table_path: str | None = None) -> dict[str, Any] | None:
+    return _load(table_path).get(f"{provider}:{model}")
+
+
+def priced(usage: Usage, provider: str, model: str, table_path: str | None = None) -> Usage:
+    """Return `usage` with cost_usd filled from the table, or left None if unknown."""
+    if usage.cost_usd is not None:
+        return usage
+    entry = price_for(provider, model, table_path)
+    if entry is None:
+        return _with_cost(usage, None, "unknown")
+
+    input_price, output_price = entry["input"], entry["output"]
+    threshold = entry.get("long_context_threshold")
+    prompt_size = usage.input_tokens + usage.cache_read_tokens + usage.cache_write_tokens
+    if threshold is not None and prompt_size > threshold:
+        input_price, output_price = entry["long_input"], entry["long_output"]
+
+    parts = [
+        (usage.input_tokens, input_price),
+        (usage.output_tokens, output_price),
+        (usage.cache_read_tokens, entry.get("cache_read")),
+        (usage.cache_write_tokens, entry.get("cache_write")),
+    ]
+    total = 0.0
+    for tokens, price in parts:
+        if tokens == 0:
+            continue
+        if price is None:
+            return _with_cost(usage, None, "unknown")
+        total += tokens * price / PER_MILLION
+    return _with_cost(usage, total, "price_table")
+
+
+def _with_cost(usage: Usage, cost: float | None, source: str) -> Usage:
+    return Usage(
+        input_tokens=usage.input_tokens,
+        output_tokens=usage.output_tokens,
+        cache_read_tokens=usage.cache_read_tokens,
+        cache_write_tokens=usage.cache_write_tokens,
+        reasoning_tokens=usage.reasoning_tokens,
+        cost_usd=cost,
+        cost_source=source,
+    )
