@@ -12,6 +12,7 @@ def test_parse_spec():
         parse_spec("claude-opus-5-5")
     with pytest.raises(ValueError):
         parse_spec("mistral:large")
+    assert parse_spec("scripted:C:/x/demo.json") == ("scripted", "C:/x/demo.json")
 
 
 def test_default_spec_comes_from_env(monkeypatch):
@@ -52,6 +53,14 @@ def test_scripted_llm_records_requests_and_runs_out():
     assert len(llm.requests) == 2 and llm.requests[0].tools == (tool,)
     with pytest.raises(ScriptExhausted):
         llm.complete(system="s", messages=[UserMessage("go")])
+
+
+def test_scripted_llm_from_a_file(tmp_path):
+    script = tmp_path / "demo.json"
+    script.write_text('[{"tool_calls": [["t", {"a": 1}]]}, {"text": "done"}]', encoding="utf-8")
+    llm = make_llm(f"scripted:{script}")
+    assert llm.complete(system="s", messages=[UserMessage("go")]).tool_calls[0].arguments == {"a": 1}
+    assert llm.complete(system="s", messages=[UserMessage("go")]).text == "done"
 
 
 def test_scripted_llm_can_be_a_function():
