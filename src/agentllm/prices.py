@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import json
 from functools import lru_cache
-from importlib import resources
 from pathlib import Path
 from typing import Any
 
@@ -23,7 +22,9 @@ def _load(path: str | None) -> dict[str, dict[str, Any]]:
     if path:
         text = Path(path).read_text(encoding="utf-8")
     else:
-        text = resources.files("agentllm").joinpath("prices.json").read_text(encoding="utf-8")
+        # Found next to this module, so the package still works when copied
+        # into another project under a different name.
+        text = Path(__file__).with_name("prices.json").read_text(encoding="utf-8")
     return json.loads(text)["models"]
 
 
