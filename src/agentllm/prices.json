@@ -1,0 +1,22 @@
+{
+  "_comment": "US dollars per million tokens. A null price means it is not known yet; any call that uses it gets cost_usd = null instead of a guess. Edit this file through a reviewed commit when prices change.",
+  "models": {
+    "anthropic:claude-opus-5-5": {
+      "input": 4.0, "output": 20.0, "cache_read": 0.20, "cache_write": 5.0,
+      "as_of": "2026-11-03", "source": "https://platform.claude.com/docs/en/about-claude/pricing"
+    },
+    "anthropic:claude-sonnet-5-5": {
+      "input": 2.0, "output": 10.0, "cache_read": 0.10, "cache_write": 2.5,
+      "as_of": "2026-11-03", "source": "https://platform.claude.com/docs/en/about-claude/pricing"
+    },
+    "anthropic:claude-haiku-5-5": {
+      "input": 0.10, "output": 0.50, "cache_read": null, "cache_write": null,
+      "long_context_threshold": 100000, "long_input": 0.50, "long_output": 2.50,
+      "as_of": "2026-11-03", "source": "https://platform.claude.com/docs/en/about-claude/pricing"
+    },
+    "anthropic:claude-fable-5-2": {
+      "input": 8.0, "output": 40.0, "cache_read": 0.20, "cache_write": 10.0,
+      "as_of": "2026-11-03", "source": "https://platform.claude.com/docs/en/about-claude/pricing"
+    }
+  }
+}
