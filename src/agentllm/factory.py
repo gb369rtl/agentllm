@@ -4,6 +4,7 @@
     openai:<model id>
     gemini:<model id>
     openrouter:<vendor>/<model id>
+    scripted:<path to a JSON script>   (offline: no key, no network)
 
 The default comes from the LLM_MODEL environment variable, then falls back to
 Claude Opus 5.5. Keys are read from each SDK's usual environment variable:
@@ -19,12 +20,13 @@ from typing import Any
 from .base import LLM
 
 DEFAULT_SPEC = "anthropic:claude-opus-5-5"
-PROVIDERS = ("anthropic", "openai", "gemini", "openrouter")
+PROVIDERS = ("anthropic", "openai", "gemini", "openrouter", "scripted")
 KEY_VARS = {
     "anthropic": ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"),
     "openai": ("OPENAI_API_KEY",),
     "gemini": ("GEMINI_API_KEY", "GOOGLE_API_KEY"),
     "openrouter": ("OPENROUTER_API_KEY",),
+    "scripted": (),
 }
 
 
@@ -43,11 +45,15 @@ def default_spec(env_var: str = "LLM_MODEL") -> str:
 
 
 def has_credentials(provider: str) -> bool:
-    return any(os.environ.get(v) for v in KEY_VARS[provider])
+    return provider == "scripted" or any(os.environ.get(v) for v in KEY_VARS[provider])
 
 
 def make_llm(spec: str | None = None, **kwargs: Any) -> LLM:
     provider, model = parse_spec(spec or default_spec())
+    if provider == "scripted":
+        from .scripted import ScriptedLLM
+
+        return ScriptedLLM.from_file(model, **kwargs)
     if provider == "anthropic":
         from .anthropic_llm import AnthropicLLM
 

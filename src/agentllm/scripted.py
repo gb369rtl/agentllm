@@ -11,6 +11,7 @@ import itertools
 import json
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from .base import LLM, elapsed_ms
@@ -55,6 +56,16 @@ class ScriptedLLM(LLM):
         self._turns = None if callable(script) else iter(script)
         self._ids = itertools.count(1)
         self.requests: list[Request] = []
+
+    @classmethod
+    def from_file(cls, path: str, **kwargs: Any) -> ScriptedLLM:
+        """Load turns from JSON: [{"text": "...", "tool_calls": [["name", {...}], ...]}, ...]."""
+        turns = json.loads(Path(path).read_text(encoding="utf-8"))
+        script = [
+            Turn(text=t.get("text", ""), tool_calls=[(name, args) for name, args in t.get("tool_calls", [])])
+            for t in turns
+        ]
+        return cls(script, model=Path(path).name, **kwargs)
 
     def _complete(self, *, system, messages, tools, max_tokens, json_schema, effort, started) -> Response:
         request = Request(system, tuple(messages), tuple(tools), json_schema, effort)
