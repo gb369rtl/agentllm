@@ -10,7 +10,7 @@ import json
 import os
 from typing import Any
 
-from .base import LLM, elapsed_ms
+from .base import LLM, cancelled_response, elapsed_ms
 from .datatypes import (
     AssistantMessage,
     Message,
@@ -209,3 +209,54 @@ class OpenAILLM(LLM):
         )
         raw = self._client.chat.completions.create(**request)
         return parse_response(raw, self.provider, self.model, started)
+
+    def _stream(self, *, system, messages, tools, max_tokens, effort, on_text, cancelled, started) -> Response:
+        from openai.types.chat import ChatCompletion
+
+        request = build_request(provider=self.provider, model=self.model, system=system, messages=messages, tools=tools,
+                                max_tokens=max_tokens, json_schema=None, effort=effort)
+        request["stream"] = True
+        request["stream_options"] = {"include_usage": True}
+        text: list[str] = []
+        calls: dict[int, dict[str, Any]] = {}
+        first = None
+        finish = None
+        usage: dict[str, Any] = {}
+        ident, served = None, self.model
+        stream = self._client.chat.completions.create(**request)
+        try:
+            for chunk in stream:
+                if cancelled():
+                    return cancelled_response(self.provider, self.model, "".join(text), started, first)
+                ident, served = chunk.id or ident, chunk.model or served
+                if chunk.usage is not None:
+                    usage = chunk.usage.model_dump(exclude_none=True)
+                for choice in chunk.choices or []:
+                    delta = choice.delta
+                    if delta.content:
+                        if first is None:
+                            first = elapsed_ms(started)
+                        text.append(delta.content)
+                        on_text(delta.content)
+                    for tc in delta.tool_calls or []:
+                        slot = calls.setdefault(tc.index, {"id": None, "type": "function", "function": {"name": "", "arguments": ""}})
+                        slot["id"] = tc.id or slot["id"]
+                        if tc.function is not None:
+                            slot["function"]["name"] += tc.function.name or ""
+                            slot["function"]["arguments"] += tc.function.arguments or ""
+                    finish = choice.finish_reason or finish
+        finally:
+            close = getattr(stream, "close", None)
+            if close is not None:
+                close()
+        message: dict[str, Any] = {"role": "assistant", "content": "".join(text) or None}
+        if calls:
+            message["tool_calls"] = [calls[i] for i in sorted(calls)]
+        whole = ChatCompletion.model_validate({
+            "id": ident or "stream", "object": "chat.completion", "created": 0, "model": served,
+            "choices": [{"index": 0, "message": message, "finish_reason": finish or "stop"}],
+            "usage": usage or {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
+        })
+        response = parse_response(whole, self.provider, self.model, started)
+        return Response(response.message, response.stop, response.usage, response.provider, response.model,
+                        response.latency_ms, response.request_id, {**response.extra, "first_text_ms": first})

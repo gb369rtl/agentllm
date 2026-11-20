@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-StopReason = Literal["end", "tool_use", "max_tokens", "refusal", "other"]
+StopReason = Literal["end", "tool_use", "max_tokens", "refusal", "cancelled", "other"]  # cancelled: stream() stopped on request
 
 
 @dataclass(frozen=True)

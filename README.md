@@ -30,7 +30,14 @@ from agentllm import make_llm, ToolSpec, UserMessage
 llm = make_llm("anthropic:claude-opus-5-5")
 reply = llm.complete(system="Be brief.", messages=[UserMessage("Hello")])
 print(reply.text, reply.usage.cost_usd)
+
+# Streaming: each piece of text as it arrives; the same Response at the end.
+reply = llm.stream(system="Be brief.", messages=[UserMessage("Hello")], on_text=print,
+                   cancelled=lambda: caller_interrupted)   # polled between pieces; stops the stream early
+print(reply.stop, reply.extra["first_text_ms"])           # "cancelled" if it was stopped
 ```
+
+A stream that is cancelled returns the text received so far, no tool calls, and no usage (the provider never reported it). Every provider streams natively; the scripted model streams word by word, with optional `first_text_delay` and `piece_delay` to stand in for a real model's timing.
 
 ## Provider notes
 
