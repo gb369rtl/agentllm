@@ -1,0 +1,59 @@
+from __future__ import annotations
+
+import pytest
+
+from agentllm import ScriptedLLM, ScriptExhausted, ToolSpec, Turn, Usage, UserMessage, make_llm, parse_spec, priced
+
+
+def test_parse_spec():
+    assert parse_spec("anthropic:claude-opus-5-5") == ("anthropic", "claude-opus-5-5")
+    assert parse_spec("openrouter:anthropic/claude-opus-5.5") == ("openrouter", "anthropic/claude-opus-5.5")
+    with pytest.raises(ValueError):
+        parse_spec("claude-opus-5-5")
+    with pytest.raises(ValueError):
+        parse_spec("mistral:large")
+
+
+def test_default_spec_comes_from_env(monkeypatch):
+    monkeypatch.setenv("LLM_MODEL", "anthropic:claude-haiku-5-5")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    assert make_llm().spec == "anthropic:claude-haiku-5-5"
+
+
+def test_openrouter_requires_its_key(monkeypatch):
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    with pytest.raises(RuntimeError, match="OPENROUTER_API_KEY"):
+        make_llm("openrouter:some/model")
+
+
+def test_price_table_and_long_context_tier():
+    u = Usage(input_tokens=1_000_000, output_tokens=1_000_000)
+    assert priced(u, "anthropic", "claude-opus-5-5").cost_usd == pytest.approx(24.0)
+    # Haiku 5.5 charges a higher rate once the prompt passes 100K tokens.
+    small = priced(Usage(input_tokens=50_000, output_tokens=1000), "anthropic", "claude-haiku-5-5")
+    large = priced(Usage(input_tokens=150_000, output_tokens=1000), "anthropic", "claude-haiku-5-5")
+    assert small.cost_usd == pytest.approx(50_000 * 0.10 / 1e6 + 1000 * 0.50 / 1e6)
+    assert large.cost_usd == pytest.approx(150_000 * 0.50 / 1e6 + 1000 * 2.50 / 1e6)
+
+
+def test_unknown_model_cost_is_none_not_a_guess():
+    u = priced(Usage(input_tokens=10, output_tokens=10), "openai", "some-model")
+    assert u.cost_usd is None and u.cost_source == "unknown"
+    assert (u + Usage(cost_usd=1.0)).cost_usd is None
+
+
+def test_scripted_llm_records_requests_and_runs_out():
+    tool = ToolSpec("t", "a tool", {"type": "object", "properties": {}})
+    llm = ScriptedLLM([Turn(tool_calls=[("t", {"a": 1})]), Turn(text="done")])
+    r1 = llm.complete(system="s", messages=[UserMessage("go")], tools=[tool])
+    assert r1.stop == "tool_use" and r1.tool_calls[0].arguments == {"a": 1}
+    r2 = llm.complete(system="s", messages=[UserMessage("go")])
+    assert r2.stop == "end" and r2.text == "done" and r2.usage.cost_usd == 0.0
+    assert len(llm.requests) == 2 and llm.requests[0].tools == (tool,)
+    with pytest.raises(ScriptExhausted):
+        llm.complete(system="s", messages=[UserMessage("go")])
+
+
+def test_scripted_llm_can_be_a_function():
+    llm = ScriptedLLM(lambda req: Turn(text=f"echo {req.messages[-1].text}"))
+    assert llm.complete(system="s", messages=[UserMessage("hi")]).text == "echo hi"
