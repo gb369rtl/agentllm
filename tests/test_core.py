@@ -66,3 +66,11 @@ def test_scripted_llm_from_a_file(tmp_path):
 def test_scripted_llm_can_be_a_function():
     llm = ScriptedLLM(lambda req: Turn(text=f"echo {req.messages[-1].text}"))
     assert llm.complete(system="s", messages=[UserMessage("hi")]).text == "echo hi"
+
+
+def test_haiku_5_5_cache_tokens_are_priced_at_both_rate_cards():
+    """Cache reads are 0.1x and 5-minute cache writes 1.25x the input rate, on each of Haiku 5.5's two rate cards."""
+    short = priced(Usage(input_tokens=1_000, output_tokens=1_000, cache_read_tokens=10_000, cache_write_tokens=2_000), "anthropic", "claude-haiku-5-5")
+    assert short.cost_usd == pytest.approx((1_000 * 0.10 + 1_000 * 0.50 + 10_000 * 0.01 + 2_000 * 0.125) / 1e6)
+    long = priced(Usage(input_tokens=1_000, output_tokens=1_000, cache_read_tokens=150_000), "anthropic", "claude-haiku-5-5")
+    assert long.cost_usd == pytest.approx((1_000 * 0.50 + 1_000 * 2.50 + 150_000 * 0.05) / 1e6)

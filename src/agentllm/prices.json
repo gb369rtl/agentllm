@@ -10,9 +10,10 @@
       "as_of": "2026-11-03", "source": "https://platform.claude.com/docs/en/about-claude/pricing"
     },
     "anthropic:claude-haiku-5-5": {
-      "input": 0.10, "output": 0.50, "cache_read": null, "cache_write": null,
-      "long_context_threshold": 100000, "long_input": 0.50, "long_output": 2.50,
-      "as_of": "2026-11-03", "source": "https://platform.claude.com/docs/en/about-claude/pricing"
+      "input": 0.10, "output": 0.50, "cache_read": 0.01, "cache_write": 0.125,
+      "long_context_threshold": 100000, "long_input": 0.50, "long_output": 2.50, "long_cache_read": 0.05, "long_cache_write": 0.625,
+      "note": "cache reads 0.1x the input rate, 5-minute cache writes 1.25x",
+      "as_of": "2026-11-27", "source": "https://platform.claude.com/docs/en/about-claude/pricing"
     },
     "anthropic:claude-fable-5-2": {
       "input": 8.0, "output": 40.0, "cache_read": 0.20, "cache_write": 10.0,
