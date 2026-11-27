@@ -41,16 +41,19 @@ def priced(usage: Usage, provider: str, model: str, table_path: str | None = Non
         return _with_cost(usage, None, "unknown")
 
     input_price, output_price = entry["input"], entry["output"]
+    cache_read, cache_write = entry.get("cache_read"), entry.get("cache_write")
     threshold = entry.get("long_context_threshold")
     prompt_size = usage.input_tokens + usage.cache_read_tokens + usage.cache_write_tokens
     if threshold is not None and prompt_size > threshold:
         input_price, output_price = entry["long_input"], entry["long_output"]
+        cache_read = entry.get("long_cache_read", cache_read)
+        cache_write = entry.get("long_cache_write", cache_write)
 
     parts = [
         (usage.input_tokens, input_price),
         (usage.output_tokens, output_price),
-        (usage.cache_read_tokens, entry.get("cache_read")),
-        (usage.cache_write_tokens, entry.get("cache_write")),
+        (usage.cache_read_tokens, cache_read),
+        (usage.cache_write_tokens, cache_write),
     ]
     total = 0.0
     for tokens, price in parts:

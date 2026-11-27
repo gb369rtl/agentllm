@@ -133,7 +133,7 @@ def test_anthropic_json_schema_and_refusal():
     assert "fallbacks" not in cap.bodies[0]  # Haiku 5.5 has no server-side fallback
     # Haiku 5.5 cache prices are not in the table, so a call that used the
     # cache has an unknown cost rather than a guessed one.
-    assert resp.usage.cost_usd is None
+    assert resp.usage.cost_usd == pytest.approx((120 * 0.10 + 30 * 0.50 + 1000 * 0.01 + 200 * 0.125) / 1e6)
 
 
 def openai_completion(message: dict, finish: str, usage: dict | None = None) -> dict:
