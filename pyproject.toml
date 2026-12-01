@@ -1,7 +1,7 @@
 [project]
 name = "agentllm"
 version = "0.1.0"
-description = "One small interface over Anthropic, OpenAI, Gemini and OpenRouter, with a scripted model for tests"
+description = "One small interface over Anthropic, OpenAI, Gemini, OpenRouter and local OpenAI-compatible servers, with a scripted model for tests"
 readme = "README.md"
 authors = [
     { name = "Geetam", email = "gb369rtl@gmail.com" }

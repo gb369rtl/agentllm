@@ -11,6 +11,9 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 StopReason = Literal["end", "tool_use", "max_tokens", "refusal", "cancelled", "other"]  # cancelled: stream() stopped on request
+# "api": a provider bills these tokens. "local": a model the user runs themselves, so there is no bill.
+# "mixed": a sum of both kinds.
+Billing = Literal["api", "local", "mixed"]
 
 
 @dataclass(frozen=True)
@@ -72,6 +75,10 @@ class Usage:
     # from the price table). It is never guessed.
     cost_usd: float | None = None
     cost_source: str = "unknown"
+    # "local" (the local: provider) means no API cost: cost_usd is 0.0, and a product
+    # should say "local model, no API cost" rather than show a price. In a "mixed" sum,
+    # cost_usd is what the API calls cost.
+    billing: Billing = "api"
 
     def __add__(self, other: Usage) -> Usage:
         cost: float | None
@@ -87,6 +94,7 @@ class Usage:
             reasoning_tokens=self.reasoning_tokens + other.reasoning_tokens,
             cost_usd=cost,
             cost_source=self.cost_source if self.cost_source == other.cost_source else "mixed",
+            billing=self.billing if self.billing == other.billing else "mixed",
         )
 
 
