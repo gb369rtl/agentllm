@@ -3,11 +3,13 @@
 Cost is worked out from token counts and the table in prices.json. When a
 provider reports the exact cost of a call itself (OpenRouter does), that figure
 wins. When any needed price is missing, the cost is None, never an estimate.
+A local model (the "local" provider) costs nothing: cost_usd 0.0, billing "local".
 """
 
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -34,6 +36,9 @@ def price_for(provider: str, model: str, table_path: str | None = None) -> dict[
 
 def priced(usage: Usage, provider: str, model: str, table_path: str | None = None) -> Usage:
     """Return `usage` with cost_usd filled from the table, or left None if unknown."""
+    if provider == "local":
+        # A model the user runs themselves has no provider bill, even for a cancelled stream.
+        return replace(usage, cost_usd=0.0, cost_source="local", billing="local")
     if usage.cost_usd is not None:
         return usage
     entry = price_for(provider, model, table_path)
@@ -66,12 +71,4 @@ def priced(usage: Usage, provider: str, model: str, table_path: str | None = Non
 
 
 def _with_cost(usage: Usage, cost: float | None, source: str) -> Usage:
-    return Usage(
-        input_tokens=usage.input_tokens,
-        output_tokens=usage.output_tokens,
-        cache_read_tokens=usage.cache_read_tokens,
-        cache_write_tokens=usage.cache_write_tokens,
-        reasoning_tokens=usage.reasoning_tokens,
-        cost_usd=cost,
-        cost_source=source,
-    )
+    return replace(usage, cost_usd=cost, cost_source=source)
